@@ -1,0 +1,207 @@
+@if (store.loading()) {
+  <p role="status">Loading the table…</p>
+} @else if (store.game(); as g) {
+  @let player = g.players[g.turn];
+  @let challenger = g.leader === null ? null : g.players[g.leader];
+  @if (store.notice()) { <p class="alert" role="status">{{ store.notice() }}</p> }
+  @if (mode() === 'place') {
+    <section class="private-screen centered">
+      <span class="screen-icon" aria-hidden="true">◈</span>
+      <p class="eyebrow">Private — keep screen hidden</p>
+      <h1 data-screen tabindex="-1">{{ g.players[placementPlayer()].name }}</h1>
+      <p>Select your disc.</p>
+      <div class="actions choices">
+        <button class="tile flower" (click)="place('flower')"><app-disc kind="pink" aria-hidden="true" /> Flower</button>
+        <button class="tile skull" (click)="place('skull')"><app-disc kind="skull" aria-hidden="true" /> Skull</button>
+      </div>
+      <p class="hint">Choosing Flower uses a random remaining Flower.</p>
+      @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
+      <button class="full" (click)="screen('public')">Cancel</button>
+    </section>
+  } @else if (mode() === 'bid') {
+    <section>
+      <h1 data-screen tabindex="-1">{{ g.phase === 'adding' ? 'Start Bidding' : 'Raise Bid' }}</h1>
+      <p>{{ player.name }}, choose your bid.</p>
+      <div class="bid-slider">
+        <output for="bid" aria-live="polite">{{ bid() }}</output>
+        <input #slider id="bid" type="range" aria-label="Bid amount" [min]="g.bid + 1" [max]="total(g)"
+          [value]="bid()" (input)="bid.set(slider.valueAsNumber)">
+        <div class="split"><small>{{ g.bid + 1 }} minimum</small><small>{{ total(g) }} maximum</small></div>
+      </div>
+      <button class="primary full" (click)="dispatch({type:'bid', amount:bid()})">Confirm Bid of {{ bid() }}</button>
+      <button class="full" (click)="screen('public')">Cancel</button>
+    </section>
+  } @else {
+    @switch (g.phase) {
+      @case ('initial') {
+        <section>
+          <p class="eyebrow">Round {{ g.round }}</p>
+          <h1 data-screen tabindex="-1">Initial Disc Placement</h1>
+          <p>Each player secretly places one disc. Players may go in any order.</p>
+          <ul class="player-list">
+            @for (id of active(g); track id) {
+              @let p = g.players[id];
+              <li class="player-row">
+                <div><strong>{{ p.name }}</strong><small>{{ p.stack.length ? 'Ready' : 'Waiting to place' }}</small></div>
+                @if (p.stack.length) { <span class="complete" aria-label="Ready">✓</span> }
+                @else { <button [attr.aria-label]="'Choose Disc for ' + p.name" (click)="chooseDisc(id)">Choose Disc</button> }
+              </li>
+            }
+          </ul>
+          <button class="primary full" [disabled]="readyCount(g) !== active(g).length"
+            (click)="dispatch({type:'beginRound'})">Begin Round <span aria-hidden="true">→</span></button>
+          <p class="centered hint" role="status">{{ readyCount(g) }} of {{ active(g).length }} players ready</p>
+          @if (g.round === 1) { <a class="edit-link" routerLink="/" [queryParams]="{edit:1}">Edit Players</a> }
+        </section>
+      }
+      @case ('adding') {
+        <section>
+          <div class="split"><p class="eyebrow">Round {{ g.round }}</p><small>Building stacks</small></div>
+          <p class="player-label">Current Player</p>
+          <h1 data-screen tabindex="-1">{{ player.name }}</h1>
+          <p>{{ canPlace(player) ? 'Add a disc or start bidding.' : 'No discs to add. Start bidding.' }}</p>
+          <div class="actions">
+            <button class="tile gold" [disabled]="!canPlace(player)" (click)="chooseDisc(g.turn)"><span aria-hidden="true">▱</span>Place Disc</button>
+            <button class="tile" (click)="bidScreen()"><span aria-hidden="true">⚒</span>Start Bidding</button>
+          </div>
+        </section>
+        <section class="divided" aria-labelledby="table-heading">
+          <div class="split"><h2 id="table-heading">The Table</h2><small>{{ total(g) }} discs placed</small></div>
+          <ul class="player-list">
+            @for (p of g.players; track p.name) {
+              <li class="player-row" [class.out]="!p.discs.length">
+                <div><strong>{{ p.name }}</strong><small>{{ p.discs.length ? p.stack.length + ' in stack' : 'Eliminated' }}</small></div>
+                <span class="score" [attr.aria-label]="p.points + ' of 2 successful challenges'"><span aria-hidden="true">▱</span> {{ p.points }}/2</span>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+      @case ('bidding') {
+        <section class="centered bidding">
+          <h1 class="eyebrow" data-screen tabindex="-1">Bidding Open</h1>
+          <p class="big-number">{{ g.bid }}</p>
+          <p class="player-label">Highest Bid</p>
+          <p class="player-name">{{ challenger?.name }}</p>
+          <div class="divided">
+            <p class="player-label">Current Player</p>
+            <p class="player-name">{{ player.name }}</p>
+          </div>
+          <div class="actions"><button class="primary" (click)="bidScreen()">Raise Bid</button><button (click)="dispatch({type:'pass'})">Pass</button></div>
+          <p class="hint">{{ total(g) }} placed · Passed players cannot rejoin this round.</p>
+          @if (g.passed.length) {
+            <p class="hint">Passed: @for (id of g.passed; track id; let last = $last) { {{ g.players[id].name }}{{ last ? '' : ', ' }} }</p>
+          }
+        </section>
+      }
+      @case ('reveal') {
+        <section>
+          <p class="eyebrow">Challenge</p>
+          <h1 data-screen tabindex="-1">{{ challenger?.name }} is Revealing</h1>
+          <p>Reveal {{ g.bid }} {{ g.bid === 1 ? 'disc' : 'discs' }} without finding a Skull.</p>
+          <div class="split"><h2>Progress</h2><strong>{{ g.reveals.length }} / {{ g.bid }}</strong></div>
+          <div class="reveal-trail" role="status" aria-live="polite">
+            @for (event of g.reveals; track $index; let last = $last) {
+              <div class="revealed-disc" [class.latest]="last">
+                <app-disc [kind]="event.disc" />
+                <small>{{ g.players[event.player].name }}</small>
+                @if (last) { <small>Flower</small> }
+              </div>
+            }
+          </div>
+          <p>{{ g.leader !== null && unrevealed(g, g.leader) ? 'Reveal your own stack first.' : 'Tap any opponent’s stack, then reveal its top disc.' }}</p>
+          <ul class="player-list stacks">
+            @for (p of g.players; track p.name; let i = $index) {
+              <li>
+                <button class="player-row stack-row" [disabled]="!targets(g).includes(i)" [attr.aria-pressed]="selection() === i"
+                  [attr.aria-label]="p.name + (i === g.leader ? ' (You)' : '') + ', ' + unrevealed(g, i) + ' unrevealed'"
+                  (click)="selected.set(i)">
+                  <span><strong>{{ p.name }}{{ i === g.leader ? ' (You)' : '' }}</strong><small>{{ unrevealed(g, i) }} unrevealed</small></span>
+                  <span aria-hidden="true">{{ selection() === i ? '✓ ' : '' }}▱</span>
+                </button>
+              </li>
+            }
+          </ul>
+          @let id = selection();
+          <button class="primary full" [disabled]="id === null" (click)="id !== null && dispatch({type:'reveal', player:id})">Reveal Disc <span aria-hidden="true">→</span></button>
+        </section>
+      }
+      @case ('penalty') {
+        @if (mode() === 'loss') {
+          <section class="centered private-screen">
+            <p class="eyebrow">Private — keep screen hidden</p>
+            <h1 data-screen tabindex="-1">{{ player.name }}, choose a disc to remove</h1>
+            <p>{{ g.turn === g.leader ? 'Choose one of your own discs to lose.' : 'Choose one of the shuffled discs. Only the Challenger will see what was lost.' }}</p>
+            <div class="actions choices">
+              @for (disc of g.lossChoices; track $index; let i = $index) {
+                <button class="loss-choice" (click)="dispatch({type:'lose', index:i})">
+                  @if (g.turn === g.leader) { <app-disc [kind]="disc" aria-hidden="true" /> {{ designs[disc].name }} }
+                  @else { Disc {{ i + 1 }} }
+                </button>
+              }
+            </div>
+            <button class="full" (click)="screen('public')">Cancel</button>
+          </section>
+        } @else {
+          <section class="centered outcome">
+            <app-disc kind="skull" />
+            <h1 data-screen tabindex="-1">Challenge Failed!</h1>
+            <p class="result-callout fail">Lose 1 Disc</p>
+            <p>{{ challenger?.name }} revealed a Skull and must permanently lose a disc.</p>
+            <p class="hint">{{ player.name }}, take the device and keep the screen hidden.</p>
+            <button class="primary full" (click)="screen('loss')">Choose Disc Privately</button>
+          </section>
+        }
+      }
+      @case ('receipt') {
+        <section class="centered outcome private-screen">
+          <p class="eyebrow">Private — keep screen hidden</p>
+          <h1 data-screen tabindex="-1">Challenge Failed!</h1>
+          <p class="result-callout fail">Lose 1 Disc</p>
+          @if (mode() === 'receipt' && g.lost; as lost) {
+            <div class="outcome-disc pop"><app-disc [kind]="lost" /></div>
+            <p>You lost {{ lost === 'skull' ? 'a Skull' : 'a Flower' }}</p>
+            @if (!player.discs.length) { <p>You are out of the match.</p> }
+            <button class="primary full" (click)="dispatch({type:'acknowledge'})">Continue</button>
+          } @else {
+            <p>{{ player.name }}, take the device to see your lost disc.</p>
+            <button class="primary full" (click)="screen('receipt')">Show Lost Disc</button>
+          }
+        </section>
+      }
+      @case ('starter') {
+        <section>
+          <h1 data-screen tabindex="-1">Choose the next starter</h1>
+          <p>{{ player.name }}, choose a player still in the game.</p>
+          <div class="actions choices">
+            @for (id of active(g); track id) {
+              <button (click)="dispatch({type:'chooseStarter', player:id})">{{ g.players[id].name }}</button>
+            }
+          </div>
+        </section>
+      }
+      @case ('result') {
+        <section class="centered outcome">
+          @if (g.reveals.at(-1); as event) { <div class="outcome-disc"><app-disc [kind]="event.disc" /></div> }
+          <h1 data-screen tabindex="-1">{{ g.challenges.at(-1)?.outcome === 'success' ? 'Challenge Succeeded!' : 'Challenge Failed!' }}</h1>
+          @if (g.challenges.at(-1)?.outcome === 'success') { <p class="result-callout pop">+1</p> }
+          <p>{{ challenger?.name }} · {{ challenger?.points }}/2 successful challenges</p>
+          <button class="primary full" (click)="dispatch({type:'nextRound'})">Next Round</button>
+        </section>
+      }
+      @case ('finished') {
+        @if (g.winner !== null) {
+          <section class="centered outcome">
+            @if (g.reveals.at(-1); as event) { <div class="outcome-disc"><app-disc [kind]="event.disc" /></div> }
+            <h1 data-screen tabindex="-1">{{ g.players[g.winner].name }} wins ReSkull!</h1>
+            <p>{{ g.players[g.winner].points === 2 ? '+1 · 2/2 successful challenges' : 'Last player with discs remaining.' }}</p>
+            <a class="button primary full" routerLink="/">New Game</a>
+            <a class="button full" routerLink="/guide" fragment="history">View Match History</a>
+          </section>
+        }
+      }
+    }
+  }
+} @else {
+  <section><h1>The table is empty</h1><p>Set up {{ playerRange }} players to begin.</p><a class="button primary full" routerLink="/">Set the table</a></section>
+}

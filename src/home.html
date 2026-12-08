@@ -1,0 +1,60 @@
+@if (entry()) {
+  <section class="panel entry narrow">
+    <p class="eyebrow">Seat {{ names().length + 1 }} of {{ maxPlayers }}</p>
+    <h1>Add Player</h1>
+    <form (submit)="add($event, name.value)" novalidate>
+      <label for="player-name">Player name</label>
+      <input #name #nameField id="player-name" name="name" type="text" maxlength="28" autocomplete="off"
+        [attr.aria-invalid]="error() ? 'true' : null" [attr.aria-describedby]="error() ? 'name-error' : null">
+      @if (error()) { <p class="alert" id="name-error" role="alert">{{ error() }}</p> }
+      <div class="actions"><button class="primary" type="submit">Done</button><button type="button" (click)="closeEntry()">Cancel</button></div>
+    </form>
+  </section>
+} @else {
+  <div>
+    <section class="panel setup" aria-labelledby="setup-heading">
+      <div class="split"><h1 id="setup-heading">Set the Table</h1><span class="pill">{{ names().length }} / {{ maxPlayers }}</span></div>
+      <p>{{ minPlayers }}–{{ maxPlayers }} players · One device</p>
+      @if (store.loading()) { <p role="status">Checking for a saved game…</p> }
+      @if (store.notice()) { <p class="alert" role="status">{{ store.notice() }}</p> }
+      @if (store.game(); as saved) {
+        @if (saved.phase !== 'finished') {
+          <section class="saved" aria-labelledby="saved-heading">
+            <h2 id="saved-heading">Saved Game</h2>
+            <p class="saved-round">Round {{ saved.round }}</p>
+            <p class="saved-summary">{{ saved.players.length }} Players — {{ savedNames(saved) }}</p>
+            <div class="saved-actions">
+              <a class="button primary" routerLink="/game">Resume Game</a>
+              <button type="button" aria-label="Delete saved game" (click)="confirm('discard')">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>
+                </svg>
+                Delete
+              </button>
+            </div>
+          </section>
+        }
+      }
+      @if (names().length) {
+        <ol class="seats">
+          @for (name of names(); track name; let i = $index) {
+            <li><span class="seat-index" aria-hidden="true">{{ i + 1 }}</span><strong>{{ name }}</strong>
+              <button type="button" class="quiet" [attr.aria-label]="'Remove ' + name" (click)="remove(i)">Remove</button></li>
+          }
+        </ol>
+      } @else { <p class="empty">Add players in clockwise seating order.</p> }
+      <button #addButton type="button" class="add" [disabled]="names().length >= maxPlayers" (click)="entry.set(true)">＋ Add Player</button>
+      <button #startButton type="button" class="primary full" [disabled]="names().length < minPlayers || store.loading()"
+        (click)="store.game() && store.game()?.phase !== 'finished' ? confirm('replace') : start()">Start Game</button>
+    </section>
+  </div>
+}
+<dialog #confirmDialog aria-labelledby="confirm-title" aria-describedby="confirm-copy" (cancel)="handleDialogCancel($event)">
+  <h2 id="confirm-title">{{ pending === 'discard' ? 'Delete saved game?' : 'Replace saved game?' }}</h2>
+  <p id="confirm-copy">The unfinished match will be permanently removed from this device. Completed matches stay in history.</p>
+  <div class="actions">
+    <button autofocus [disabled]="deleting()" (click)="confirmDialog.close()">Cancel</button>
+    <button class="danger" [disabled]="deleting()" (click)="apply()">{{ pending === 'discard' ? 'Delete Game' : 'Replace and start' }}</button>
+  </div>
+</dialog>
