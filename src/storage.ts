@@ -27,8 +27,9 @@ function validGame(value: unknown): value is Game {
     Number.isInteger(g.bid) && g.bid >= 0 && g.bid <= g.players.length * STARTING_DISCS.length &&
     g.players.every(p => p && typeof p.name === 'string' && p.name.trim() && stock(p.discs) && stock(p.stack) &&
       Number.isInteger(p.points) && p.points >= 0 && p.points < 2) &&
-    Array.isArray(g.passed) && g.passed.every(index) && stock(g.lossChoices) &&
+    Array.isArray(g.passed) && g.passed.every(index) &&
     (g.lost === null || Object.hasOwn(discs, g.lost)) && reveals(g.reveals) &&
+    (g.phase !== 'receipt' || g.lost !== null) &&
     Array.isArray(g.challenges) && g.challenges.every(c => c && index(c.challenger) && reveals(c.reveals) &&
       Number.isInteger(c.round) && Number.isInteger(c.bid) && ['success', 'failure'].includes(c.outcome));
 }
@@ -65,7 +66,13 @@ export class GameStorage {
       const save = tx.objectStore('save').get('current');
       const matches = tx.objectStore('matches').getAll();
       tx.oncomplete = () => {
-        const game = validGame(save.result) ? save.result : null;
+        let game: Game | null = null;
+        if (validGame(save.result)) {
+          game = save.result;
+          // Older saves may contain unused manual selection data.
+          delete (game as Game & {lossChoices?: unknown}).lossChoices;
+          if (game.phase === 'penalty' && game.leader !== null) game.turn = game.leader;
+        }
         resolve({ game, invalid: save.result !== undefined && !game,
           matches: (matches.result as Match[]).sort((a, b) => b.completed.localeCompare(a.completed)) });
       };

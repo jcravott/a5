@@ -53,3 +53,29 @@ test('restores a seven-player challenge with the maximum 28-disc bid', async () 
   await store.write(game);
   assert.deepEqual(await new GameStorage(db).load(), {game, invalid:false, matches:[]});
 });
+
+test('legacy pending loss loads into the random flow and its private outcome survives reopening', async () => {
+  const db = new IDBFactory();
+  const store = new GameStorage(db);
+  let game = createGame(['A', 'B', 'C'], () => 0);
+  game = play(game, {type:'placeInitial', player:0, disc:'pink'});
+  game = play(game, {type:'placeInitial', player:1, disc:'skull'});
+  game = play(game, {type:'placeInitial', player:2, disc:'pink'});
+  game = play(game, {type:'beginRound'});
+  game = play(game, {type:'bid', amount:3});
+  game = play(game, {type:'reveal', player:0});
+  game = play(game, {type:'reveal', player:1});
+  const legacy = { ...game, turn: 1, lossChoices: ['skull', 'pink', 'sunflower', 'rose'] };
+  await store.write(legacy);
+  const resumed = (await new GameStorage(db).load()).game!;
+  assert.deepEqual(resumed, game);
+  const receipt = play(resumed, {type:'loseRandomDisc'}, () => .6);
+  assert.equal(receipt.lost, 'sunflower');
+  await store.write(receipt);
+  const restored = (await new GameStorage(db).load()).game!;
+  assert.deepEqual(restored, receipt);
+  const next = play(restored, {type:'acknowledge'});
+  assert.equal(next.lost, null);
+  assert.equal(next.phase, 'initial');
+  assert.equal(JSON.stringify(next.challenges).includes('sunflower'), false);
+});

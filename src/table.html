@@ -1,3 +1,13 @@
+<ng-template #playerStats let-p let-buttonLabel="buttonLabel">
+  <span class="player-stats">
+    <span class="score" aria-hidden="true">{{ p.points }}/2 points</span>
+    <span class="disc-count" [attr.data-count]="p.discs.length" aria-hidden="true">{{ p.discs.length }}/{{ startingDiscCount }} discs</span>
+    @if (!buttonLabel) {
+      <span class="sr-only">{{ p.points }} of 2 victory points, {{ p.discs.length }} of {{ startingDiscCount }} discs remaining</span>
+    }
+  </span>
+</ng-template>
+
 @if (store.loading()) {
   <p role="status">Loading the table…</p>
 } @else if (store.game(); as g) {
@@ -16,7 +26,7 @@
       </div>
       <p class="hint">Choosing Flower uses a random remaining Flower.</p>
       @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
-      <button class="full" (click)="screen('public')">Cancel</button>
+      <button class="full" (click)="cancelEntry()">Cancel</button>
     </section>
   } @else if (mode() === 'bid') {
     <section>
@@ -29,7 +39,7 @@
         <div class="split"><small>{{ g.bid + 1 }} minimum</small><small>{{ total(g) }} maximum</small></div>
       </div>
       <button class="primary full" (click)="dispatch({type:'bid', amount:bid()})">Confirm Bid of {{ bid() }}</button>
-      <button class="full" (click)="screen('public')">Cancel</button>
+      <button class="full" (click)="cancelEntry()">Cancel</button>
     </section>
   } @else {
     @switch (g.phase) {
@@ -39,12 +49,16 @@
           <h1 data-screen tabindex="-1">Initial Disc Placement</h1>
           <p>Each player secretly places one disc. Players may go in any order.</p>
           <ul class="player-list">
-            @for (id of active(g); track id) {
-              @let p = g.players[id];
-              <li class="player-row">
-                <div><strong>{{ p.name }}</strong><small>{{ p.stack.length ? 'Ready' : 'Waiting to place' }}</small></div>
-                @if (p.stack.length) { <span class="complete" aria-label="Ready">✓</span> }
-                @else { <button [attr.aria-label]="'Choose Disc for ' + p.name" (click)="chooseDisc(id)">Choose Disc</button> }
+            @for (p of g.players; track p.name; let id = $index) {
+              <li class="player-row" [class.out]="!p.discs.length">
+                <div><strong>{{ p.name }}</strong><small>{{ !p.discs.length ? 'Eliminated' : p.stack.length ? 'Ready' : 'Waiting to place' }}</small></div>
+                <div class="player-actions">
+                  <ng-container *ngTemplateOutlet="playerStats; context: {$implicit: p}" />
+                  @if (p.discs.length) {
+                    @if (p.stack.length) { <span class="complete" aria-hidden="true">✓</span> }
+                    @else { <button [attr.aria-label]="'Choose Disc for ' + p.name" (click)="chooseDisc(id)">Choose Disc</button> }
+                  }
+                </div>
               </li>
             }
           </ul>
@@ -61,8 +75,23 @@
           <h1 data-screen tabindex="-1">{{ player.name }}</h1>
           <p>{{ canPlace(player) ? 'Add a disc or start bidding.' : 'No discs to add. Start bidding.' }}</p>
           <div class="actions">
-            <button class="tile gold" [disabled]="!canPlace(player)" (click)="chooseDisc(g.turn)"><span aria-hidden="true">▱</span>Place Disc</button>
-            <button class="tile" (click)="bidScreen()"><span aria-hidden="true">⚒</span>Start Bidding</button>
+            <button class="tile gold" [disabled]="!canPlace(player)" (click)="chooseDisc(g.turn)">
+              <svg class="action-icon diamond-chip" aria-hidden="true" focusable="false" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9.5"/>
+                <circle cx="12" cy="12" r="6.7"/>
+                <path class="chip-segments" d="M12 2.5v2.8m0 13.4v2.8m-9.5-9.5h2.8m13.4 0h2.8M5.3 5.3l2 2m9.4 9.4 2 2m0-13.4-2 2m-9.4 9.4-2 2"/>
+                <path class="chip-diamond" d="m12 8.3 3.1 3.7-3.1 3.7L8.9 12Z"/>
+              </svg>
+              Place Disc
+            </button>
+            <button class="tile" (click)="bidScreen()">
+              <svg class="action-icon dollar-sign" aria-hidden="true" focusable="false" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2.5v19m5-14c-.5-1.7-2.3-2.5-5-2.5-3.2 0-5 1.4-5 3.5 0 5 10 2.1 10 7 0 2.1-1.8 3.5-5 3.5-2.8 0-4.6-.9-5.3-2.6"/>
+              </svg>
+              Start Bidding
+            </button>
           </div>
         </section>
         <section class="divided" aria-labelledby="table-heading">
@@ -71,7 +100,7 @@
             @for (p of g.players; track p.name) {
               <li class="player-row" [class.out]="!p.discs.length">
                 <div><strong>{{ p.name }}</strong><small>{{ p.discs.length ? p.stack.length + ' in stack' : 'Eliminated' }}</small></div>
-                <span class="score" [attr.aria-label]="p.points + ' of 2 successful challenges'"><span aria-hidden="true">▱</span> {{ p.points }}/2</span>
+                <ng-container *ngTemplateOutlet="playerStats; context: {$implicit: p}" />
               </li>
             }
           </ul>
@@ -89,10 +118,15 @@
           </div>
           <div class="actions"><button class="primary" (click)="bidScreen()">Raise Bid</button><button (click)="dispatch({type:'pass'})">Pass</button></div>
           <p class="hint">{{ total(g) }} placed · Passed players cannot rejoin this round.</p>
-          @if (g.passed.length) {
-            <p class="hint">Passed: @for (id of g.passed; track id; let last = $last) { {{ g.players[id].name }}{{ last ? '' : ', ' }} }</p>
-          }
         </section>
+        <ul class="player-list" aria-label="Bidding players">
+          @for (p of g.players; track p.name; let id = $index) {
+            <li class="player-row" [class.out]="!p.discs.length">
+              <div><strong>{{ p.name }}</strong><small>{{ !p.discs.length ? 'Eliminated' : g.passed.includes(id) ? 'Passed' : id === g.leader ? 'Highest bid' : id === g.turn ? 'Current player' : 'Waiting to bid' }}</small></div>
+              <ng-container *ngTemplateOutlet="playerStats; context: {$implicit: p}" />
+            </li>
+          }
+        </ul>
       }
       @case ('reveal') {
         <section>
@@ -113,11 +147,14 @@
           <ul class="player-list stacks">
             @for (p of g.players; track p.name; let i = $index) {
               <li>
-                <button class="player-row stack-row" [disabled]="!targets(g).includes(i)" [attr.aria-pressed]="selection() === i"
-                  [attr.aria-label]="p.name + (i === g.leader ? ' (You)' : '') + ', ' + unrevealed(g, i) + ' unrevealed'"
+                <button class="player-row stack-row" [class.out]="!p.discs.length" [disabled]="!targets(g).includes(i)" [attr.aria-pressed]="selection() === i"
+                  [attr.aria-label]="p.name + (i === g.leader ? ' (You)' : '') + ', ' + (!p.discs.length ? 'Eliminated' : unrevealed(g, i) + ' unrevealed') + ', ' + p.points + ' of 2 victory points, ' + p.discs.length + ' of ' + startingDiscCount + ' discs remaining'"
                   (click)="selected.set(i)">
-                  <span><strong>{{ p.name }}{{ i === g.leader ? ' (You)' : '' }}</strong><small>{{ unrevealed(g, i) }} unrevealed</small></span>
-                  <span aria-hidden="true">{{ selection() === i ? '✓ ' : '' }}▱</span>
+                  <span><strong>{{ p.name }}{{ i === g.leader ? ' (You)' : '' }}</strong><small>{{ !p.discs.length ? 'Eliminated' : unrevealed(g, i) + ' unrevealed' }}</small></span>
+                  <span class="player-actions">
+                    <ng-container *ngTemplateOutlet="playerStats; context: {$implicit: p, buttonLabel: true}" />
+                    @if (selection() === i) { <span class="complete" aria-hidden="true">✓</span> }
+                  </span>
                 </button>
               </li>
             }
@@ -127,57 +164,56 @@
         </section>
       }
       @case ('penalty') {
-        @if (mode() === 'loss') {
-          <section class="centered private-screen">
-            <p class="eyebrow">Private — keep screen hidden</p>
-            <h1 data-screen tabindex="-1">{{ player.name }}, choose a disc to remove</h1>
-            <p>{{ g.turn === g.leader ? 'Choose one of your own discs to lose.' : 'Choose one of the shuffled discs. Only the Challenger will see what was lost.' }}</p>
-            <div class="actions choices">
-              @for (disc of g.lossChoices; track $index; let i = $index) {
-                <button class="loss-choice" (click)="dispatch({type:'lose', index:i})">
-                  @if (g.turn === g.leader) { <app-disc [kind]="disc" aria-hidden="true" /> {{ designs[disc].name }} }
-                  @else { Disc {{ i + 1 }} }
-                </button>
-              }
-            </div>
-            <button class="full" (click)="screen('public')">Cancel</button>
-          </section>
-        } @else {
-          <section class="centered outcome">
-            <app-disc kind="skull" />
-            <h1 data-screen tabindex="-1">Challenge Failed!</h1>
-            <p class="result-callout fail">Lose 1 Disc</p>
-            <p>{{ challenger?.name }} revealed a Skull and must permanently lose a disc.</p>
-            <p class="hint">{{ player.name }}, take the device and keep the screen hidden.</p>
-            <button class="primary full" (click)="screen('loss')">Choose Disc Privately</button>
-          </section>
-        }
+        <section class="centered outcome">
+          <app-disc kind="skull" />
+          <h1 data-screen tabindex="-1">Challenge Failed!</h1>
+          <p class="result-callout fail">Lose 1 Disc</p>
+          <p class="hint">Challenger: keep the screen hidden before pressing the button.</p>
+          <button class="primary full" (click)="dispatch({type:'loseRandomDisc'})">Randomly Lose Disc</button>
+        </section>
       }
       @case ('receipt') {
         <section class="centered outcome private-screen">
           <p class="eyebrow">Private — keep screen hidden</p>
           <h1 data-screen tabindex="-1">Challenge Failed!</h1>
           <p class="result-callout fail">Lose 1 Disc</p>
-          @if (mode() === 'receipt' && g.lost; as lost) {
-            <div class="outcome-disc pop"><app-disc [kind]="lost" /></div>
-            <p>You lost {{ lost === 'skull' ? 'a Skull' : 'a Flower' }}</p>
-            @if (!player.discs.length) { <p>You are out of the match.</p> }
-            <button class="primary full" (click)="dispatch({type:'acknowledge'})">Continue</button>
-          } @else {
-            <p>{{ player.name }}, take the device to see your lost disc.</p>
-            <button class="primary full" (click)="screen('receipt')">Show Lost Disc</button>
+          @if (g.lost; as lost) {
+            <div class="outcome-disc pop" role="status">
+              <app-disc [kind]="lost" aria-hidden="true" />
+              <p>You lost a {{ designs[lost].name }}</p>
+            </div>
           }
+          @if (!player.discs.length) { <p>You are out of the match.</p> }
+          @if (g.nextStarter === null && active(g).length > 1) {
+            <div class="starter-field">
+              <label for="next-starter">Next starter</label>
+              <select #starter id="next-starter" (change)="nextStarter.set(+starter.value)">
+                @for (id of active(g); track id) {
+                  <option [value]="id" [selected]="id === (nextStarter() ?? fallbackStarter(g))">{{ g.players[id].name }}</option>
+                }
+              </select>
+            </div>
+          }
+          <button class="primary full" (click)="dispatch({type:'acknowledge', starter:nextStarter()})">Continue</button>
         </section>
       }
       @case ('starter') {
         <section>
           <h1 data-screen tabindex="-1">Choose the next starter</h1>
           <p>{{ player.name }}, choose a player still in the game.</p>
-          <div class="actions choices">
-            @for (id of active(g); track id) {
-              <button (click)="dispatch({type:'chooseStarter', player:id})">{{ g.players[id].name }}</button>
+          <ul class="player-list">
+            @for (p of g.players; track p.name; let id = $index) {
+              <li class="player-row" [class.out]="!p.discs.length">
+                <div><strong>{{ p.name }}</strong>@if (!p.discs.length) { <small>Eliminated</small> }</div>
+                <div class="player-actions">
+                  <ng-container *ngTemplateOutlet="playerStats; context: {$implicit: p}" />
+                  @if (p.discs.length) {
+                    <button [attr.aria-label]="'Choose ' + p.name + ' as starter'" (click)="dispatch({type:'chooseStarter', player:id})">Choose</button>
+                  }
+                </div>
+              </li>
             }
-          </div>
+          </ul>
         </section>
       }
       @case ('result') {
@@ -185,7 +221,7 @@
           @if (g.reveals.at(-1); as event) { <div class="outcome-disc"><app-disc [kind]="event.disc" /></div> }
           <h1 data-screen tabindex="-1">{{ g.challenges.at(-1)?.outcome === 'success' ? 'Challenge Succeeded!' : 'Challenge Failed!' }}</h1>
           @if (g.challenges.at(-1)?.outcome === 'success') { <p class="result-callout pop">+1</p> }
-          <p>{{ challenger?.name }} · {{ challenger?.points }}/2 successful challenges</p>
+          <p>{{ challenger?.name }} · <span aria-hidden="true">{{ challenger?.points }}/2 points</span><span class="sr-only">{{ challenger?.points }} of 2 victory points</span></p>
           <button class="primary full" (click)="dispatch({type:'nextRound'})">Next Round</button>
         </section>
       }
@@ -194,7 +230,11 @@
           <section class="centered outcome">
             @if (g.reveals.at(-1); as event) { <div class="outcome-disc"><app-disc [kind]="event.disc" /></div> }
             <h1 data-screen tabindex="-1">{{ g.players[g.winner].name }} wins ReSkull!</h1>
-            <p>{{ g.players[g.winner].points === 2 ? '+1 · 2/2 successful challenges' : 'Last player with discs remaining.' }}</p>
+            @if (g.players[g.winner].points === 2) {
+              <p>+1 · <span aria-hidden="true">2/2 points</span><span class="sr-only">2 of 2 victory points</span></p>
+            } @else {
+              <p>Last player with discs remaining.</p>
+            }
             <a class="button primary full" routerLink="/">New Game</a>
             <a class="button full" routerLink="/guide" fragment="history">View Match History</a>
           </section>

@@ -22,7 +22,7 @@ const place = (disc: Disc): Action => ({ type: 'place', disc });
 const bid = (amount: number): Action => ({ type: 'bid', amount });
 const reveal = (player: number): Action => ({ type: 'reveal', player });
 const pass = { type: 'pass' } as const;
-const lose = (index: number): Action => ({ type: 'lose', index });
+const lose = { type: 'loseRandomDisc' } as const;
 const done = { type: 'acknowledge' } as const;
 const next = { type: 'nextRound' } as const;
 
@@ -99,25 +99,38 @@ test('stops when a low bid is met, resets stacks, and wins on the second success
   assert.equal(g.winner, 0);
 });
 
-test('opponent selects a shuffled disc and the private receipt is cleared after reading', () => {
+test('random loss can remove a placed disc once and Continue clears the private result', () => {
   let g = run(initial(game(), 'pink', 'skull', 'rose'), bid(2), pass, pass, reveal(0));
   g = play(g, reveal(1), () => 0);
-  assert.equal(g.turn, 1);
+  assert.equal(g.turn, 0);
   assert.equal(g.phase, 'penalty');
-  assert.notDeepEqual(g.lossChoices, g.players[0].discs);
   assert.equal(play(g, reveal(2)), g);
-  const eliminatedDisc = g.lossChoices[0];
-  g = play(g, lose(0));
+  const challengeLog = g.challenges;
+  g = play(g, lose, () => 0);
   assert.equal(g.phase, 'receipt');
   assert.equal(g.turn, 0);
-  assert.equal(g.lost, eliminatedDisc);
-  assert.equal(g.players[0].discs.includes(eliminatedDisc), false);
+  assert.equal(g.lost, 'pink');
+  assert.deepEqual(g.players[0].discs, ['rose', 'sunflower', 'skull']);
+  assert.equal(play(g, lose, () => 0.99), g);
+  assert.deepEqual(g.challenges, challengeLog);
   g = play(g, done);
   assert.equal(g.lost, null);
   assert.equal(g.phase, 'initial');
   assert.equal(g.round, 2);
   assert.equal(g.starter, 0);
+  assert.ok(g.players.every(p => p.stack.length === 0));
   assert.equal(g.challenges[0].outcome, 'failure');
+});
+
+test('each owned disc has an equal interval in the random draw at every collection size', () => {
+  for (let size = 1; size <= STARTING_DISCS.length; size++) {
+    const g = game();
+    const owned = STARTING_DISCS.slice(0, size);
+    g.players[0].discs = owned;
+    const pending = run(initial(g, 'pink', 'skull', 'rose'), bid(2), pass, pass, reveal(0), reveal(1));
+    const draws = Array.from({length: 240}, (_, i) => play(pending, lose, () => (i + .5) / 240).lost);
+    for (const disc of owned) assert.equal(draws.filter(drawn => drawn === disc).length, 240 / size);
+  }
 });
 
 test('self elimination lets the Challenger select an eligible starter', () => {
@@ -126,10 +139,11 @@ test('self elimination lets the Challenger select an eligible starter', () => {
   let state = initial(g, 'skull', 'pink', 'rose');
   assert.deepEqual(available(state.players[0]), []);
   assert.equal(play(state, place('pink')), state);
-  state = run(state, bid(1), pass, pass, reveal(0), lose(0), done);
-  assert.equal(state.phase, 'starter');
-  assert.equal(play(state, {type:'chooseStarter', player:0}), state);
-  state = play(state, {type:'chooseStarter', player:2});
+  state = run(state, bid(1), pass, pass, reveal(0), lose);
+  assert.equal(state.phase, 'receipt');
+  assert.equal(play(state, {type:'acknowledge', starter:0}), state);
+  assert.equal(play(state, done).starter, 1);
+  state = play(state, {type:'acknowledge', starter:2});
   assert.equal(state.phase, 'initial');
   assert.equal(state.turn, 2);
   assert.deepEqual(active(state), [1, 2]);
@@ -139,9 +153,11 @@ test('the last survivor wins when an opponent reveals their own sole Skull', () 
   const g = game();
   g.players[0].discs = ['skull'];
   g.players[1].discs = [];
-  const state = run(initial(g, 'skull', 'rose'), bid(1), pass, reveal(0), lose(0), done);
+  const state = run(initial(g, 'skull', 'rose'), bid(1), pass, reveal(0), lose, done);
   assert.equal(state.phase, 'finished');
   assert.equal(state.winner, 2);
+  assert.equal(state.lost, null);
+  assert.ok(state.players.every(p => p.stack.length === 0));
 });
 
 test('revealing an opponent’s last Skull also eliminates its owner', () => {
@@ -156,7 +172,7 @@ test('the Skull owner starts after a Challenger loses their last disc to that op
   const g = game();
   g.players[0].discs = ['pink'];
   const bidding = initial(g, 'pink', 'skull', 'rose');
-  const state = run(bidding, bid(2), pass, pass, reveal(0), reveal(1), lose(0), done);
+  const state = run(bidding, bid(2), pass, pass, reveal(0), reveal(1), lose, done);
   assert.deepEqual(active(state), [1, 2]);
   assert.equal(state.starter, 1);
   assert.equal(state.phase, 'initial');
@@ -189,7 +205,7 @@ test('automated tables terminate with legal transitions across different sizes',
         case 'adding': action = unused.length && random() < .45 ? place(pick(unused)) : bid(pick([1, total])); break;
         case 'bidding': action = random() < .4 ? bid(g.bid + 1) : pass; break;
         case 'reveal': action = reveal(pick(revealTargets(g))); break;
-        case 'penalty': action = lose(Math.floor(random() * g.lossChoices.length)); break;
+        case 'penalty': action = lose; break;
         case 'receipt': action = done; break;
         case 'starter': action = { type: 'chooseStarter', player: pick(active(g)) }; break;
         case 'result': action = next; break;

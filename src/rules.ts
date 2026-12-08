@@ -40,7 +40,6 @@ export interface Game {
   passed: number[];
   reveals: Challenge['reveals'];
   challenges: Challenge[];
-  lossChoices: Disc[];
   lost: Disc | null;
   nextStarter: number | null;
   winner: number | null;
@@ -54,8 +53,8 @@ export type Action =
   | { type: 'bid'; amount: number }
   | { type: 'pass' }
   | { type: 'reveal'; player: number }
-  | { type: 'lose'; index: number }
-  | { type: 'acknowledge' }
+  | { type: 'loseRandomDisc' }
+  | { type: 'acknowledge'; starter?: number }
   | { type: 'chooseStarter'; player: number }
   | { type: 'nextRound' };
 
@@ -73,7 +72,7 @@ export function createGame(names: string[], random = Math.random): Game {
     version: 1, id: Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(''),
     round: 1, starter, turn: starter, phase: 'initial',
     players: cleaned.map(name => ({ name, discs: [...STARTING_DISCS], stack: [], points: 0 })),
-    bid: 0, leader: null, passed: [], reveals: [], challenges: [], lossChoices: [], lost: null,
+    bid: 0, leader: null, passed: [], reveals: [], challenges: [], lost: null,
     nextStarter: null, winner: null, completed: null,
   };
 }
@@ -99,6 +98,8 @@ function clockwise(g: Game, from: number, eligible: number[]): number {
   }
   throw new Error('No eligible player.');
 }
+
+export const fallbackStarter = (g: Game) => clockwise(g, g.turn, active(g));
 
 function continueBid(g: Game, from: number) {
   const eligible = active(g).filter(i => i !== g.leader && !g.passed.includes(i));
@@ -127,15 +128,6 @@ function startNextRound(g: Game, starter: number) {
   g.passed = [];
   g.reveals = [];
   g.nextStarter = null;
-}
-
-function shuffle(items: Disc[], random: () => number) {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
 }
 
 // Invalid actions return the unchanged object so the UI and persistence ignore them.
@@ -193,9 +185,7 @@ export function play(current: Game, action: Action, random = Math.random): Game 
           }
         }
         g.phase = 'penalty';
-        g.turn = action.player;
-        const stock = g.players[leader].discs;
-        g.lossChoices = leader === action.player ? [...stock] : shuffle(stock, random);
+        g.turn = leader;
       } else {
         g.players[leader].points++;
         g.nextStarter = leader;
@@ -204,15 +194,16 @@ export function play(current: Game, action: Action, random = Math.random): Game 
       }
       break;
     }
-    case 'lose': {
-      if (g.phase !== 'penalty' || leader === null || !Number.isInteger(action.index)) return current;
-      const disc = g.lossChoices[action.index];
+    case 'loseRandomDisc': {
+      if (g.phase !== 'penalty' || leader === null) return current;
+      const challenger = g.players[leader];
+      const skullOwner = g.reveals.at(-1)?.player;
+      const disc = challenger.discs[Math.floor(random() * challenger.discs.length)];
       if (!disc) return current;
-      g.players[leader].discs = g.players[leader].discs.filter(item => item !== disc);
-      g.nextStarter = g.players[leader].discs.length ? leader :
-        g.turn !== leader && g.players[g.turn].discs.length ? g.turn : null;
+      challenger.discs = challenger.discs.filter(item => item !== disc);
+      g.nextStarter = challenger.discs.length ? leader :
+        skullOwner !== undefined && g.players[skullOwner].discs.length ? skullOwner : null;
       g.lost = disc;
-      g.lossChoices = [];
       g.turn = leader;
       g.phase = 'receipt';
       break;
@@ -221,9 +212,14 @@ export function play(current: Game, action: Action, random = Math.random): Game 
       if (g.phase !== 'receipt') return current;
       g.lost = null;
       const remaining = active(g);
-      if (remaining.length === 1) finish(g, remaining[0]);
-      else if (g.nextStarter === null) g.phase = 'starter';
-      else startNextRound(g, g.nextStarter);
+      if (remaining.length === 1) {
+        for (const player of g.players) player.stack = [];
+        finish(g, remaining[0]);
+      } else {
+        const starter = g.nextStarter ?? action.starter ?? fallbackStarter(g);
+        if (!remaining.includes(starter)) return current;
+        startNextRound(g, starter);
+      }
       break;
     }
     case 'chooseStarter':

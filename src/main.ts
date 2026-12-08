@@ -12,7 +12,16 @@ import { GameStore } from './game-store';
   template: `
     <a class="skip" href="#main" (click)="skip($event)">Skip to content</a>
     <header class="topbar">
-      <span class="brand"><span class="brand-mark" aria-hidden="true">☠</span> ReSkull</span>
+      <span class="brand">
+        <svg class="brand-mark" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18"
+          fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a8 8 0 0 0-8 8c0 3 1.8 5.4 4 6v3h8v-3c2.2-.6 4-3 4-6a8 8 0 0 0-8-8Z"/>
+          <circle cx="8.8" cy="11.4" r="1.4" fill="currentColor" stroke="none"/>
+          <circle cx="15.2" cy="11.4" r="1.4" fill="currentColor" stroke="none"/>
+          <path d="M12 14v1m-1.5 5v-2.4m3 2.4v-2.4"/>
+        </svg>
+        ReSkull
+      </span>
       <nav class="header-actions" aria-label="ReSkull navigation">
         <button class="header-icon" type="button" aria-label="Return to Lobby" [attr.aria-busy]="returning()"
           [disabled]="returning()" (click)="returnToLobby()">

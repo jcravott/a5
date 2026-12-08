@@ -41,10 +41,10 @@ PLAY AND NAVIGATION
 
   The highest bidder reveals their own stack top down before selecting
   opponent stacks. Each press of Reveal Disc reveals one top disc. A Skull
-  stops the challenge. If the Challenger revealed their own Skull, they
-  privately choose which disc to lose. Otherwise its owner selects from
-  shuffled hidden choices. The Challenger opens a separate private result
-  to learn what they lost, then continues to the next round or victory.
+  stops the challenge. The Challenger privately presses Randomly Lose Disc.
+  ReSkull randomly removes one of their remaining discs, including placed
+  discs. This replaces the tabletop disc selection process. The private
+  result shows the exact lost disc, and Continue advances the match.
   An opponent whose lone disc is the revealed Skull is also eliminated.
   Two successful challenges or being the last player with discs wins.
 
@@ -69,7 +69,8 @@ ANGULAR AND INDEXEDDB
 
   The save includes hidden stacks, the initial placement checklist, bids,
   challenge progress, and pending penalties. Private screens are temporary
-  UI state. Refreshing or returning from the rules hides those screens.
+  UI state for placements. An unfinished loss result resumes on the
+  marked private result screen. Its contents stay off the lobby and history.
   The game saves when state changes. Completing a game archives its public
   results and removes the unfinished save in one transaction. Statistics
   count played games, wins, and successful challenges by player name.
